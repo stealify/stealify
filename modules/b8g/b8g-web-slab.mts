@@ -12,8 +12,8 @@
  *   node interface/kernel/b8g-web-slab.mts --emit-c     # emit freestanding C11 to stdout
  *   node interface/kernel/b8g-web-slab.mts --selftest   # verify BlastTriplet + cc-pipe compile
  */
-import { C, cFn, type CStructType } from '../stealify-lang/c-template.mts';
-import { computeBlastTriplet } from '../stealify-lang/blast-triplet.mts';
+import { C, cFn, type CStructType } from '../../../lang/src/c-template.mts';
+import { computeBlastTriplet } from '../../../lang/src/blast-triplet.mts';
 
 export const B8G_PROTO = Object.freeze({
   HTTP1: 1 << 0,
@@ -240,25 +240,18 @@ const IS_MAIN =
   (process.argv[1] ?? '').replace(/\\/g, '/').endsWith('/b8g-web-slab.mts');
 
 if (IS_MAIN) {
-  if (process.argv.includes('--emit-c')) {
-    process.stdout.write(emitWebSlabC11({ includeLoAbiHeader: true }));
+  const { defineBuild } = await import('../../../lang/src/build-api.mts');
+  const build = defineBuild({
+    name: 'b8g-web-slab',
+    lang: 'c11',
+    emitSource: () => emitWebSlabC11({ includeLoAbiHeader: true }),
+  });
+  if (process.argv.includes('--emit-c') || process.argv.includes('--emit-src')) {
+    process.stdout.write(build.emitSource());
   } else if (process.argv.includes('--selftest')) {
-    const src = emitWebSlabC11({ includeLoAbiHeader: false });
-    const triplet = computeBlastTriplet(src);
-    let compiled = 'skipped (no local b8g-cc.exe)';
-    const { compileLoModuleFromRam } = await import('../stealify-lang/cc-pipe.mts');
-    const { existsSync, join, dirOf, resolve } = await import('../stealify-lang/host-node.mts');
-    const repoRoot = resolve(dirOf(import.meta.url), '..', '..');
-    if (existsSync(join(repoRoot, 'compiler', 'out', 'oci', 'bin', 'b8g-cc.exe'))) {
-      const outDll = join(repoRoot, 'compiler', 'out', 'boot', 'b8g-web-slab.dll');
-      const res = await compileLoModuleFromRam({
-        name: 'b8g-web-slab',
-        ociRef: 'b8g/web/slab-router',
-        source: src,
-        outDll,
-      });
-      compiled = `${res.cached ? 'CAS-HIT' : 'COMPILED'} ${res.elapsedMs.toFixed(1)} ms -> b8g-web-slab.dll`;
-    }
-    console.log(`[b8g-web-slab.mts] PASS: triplet=${triplet.version} | ${compiled}`);
+    const shared = build.buildShared();
+    console.log(
+      `[b8g-web-slab.mts] PASS: shared=${(shared.bytes / 1024).toFixed(1)} KB (${shared.elapsedMs}ms) semver=${shared.semver}`,
+    );
   }
 }

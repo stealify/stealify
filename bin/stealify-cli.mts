@@ -106,21 +106,34 @@ static void scan_dir_stats(const std::string &dir, uint64_t &files, uint64_t &by
 }
 #endif
 
+static std::string to_file_uri(const std::string &abs_path) {
+  std::string out = "file:///";
+  for (char c : abs_path) {
+    if (c == '\\') out += '/';
+    else out += c;
+  }
+  return out;
+}
+
 static int cmd_cas_summary(const char *dir_arg) {
 #if defined(_WIN32)
-  std::string root = dir_arg ? std::string(dir_arg) : std::string(".");
+  char full_buf[MAX_PATH]{};
+  const char *raw = dir_arg ? dir_arg : ".";
+  DWORD n = GetFullPathNameA(raw, MAX_PATH, full_buf, nullptr);
+  std::string abs_root = (n > 0 && n < MAX_PATH) ? std::string(full_buf) : std::string(raw);
+  std::string origin = to_file_uri(abs_root);
   uint64_t files = 0, bytes = 0;
-  scan_dir_stats(root, files, bytes, 0);
+  scan_dir_stats(abs_root, files, bytes, 0);
   double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
-  std::printf("{\"casRoot\":\"%s\",\"files\":%llu,\"bytes\":%llu,\"megabytes\":%.2f}\n",
-              root.c_str(),
+  std::printf("{\"origin\":\"%s\",\"files\":%llu,\"bytes\":%llu,\"megabytes\":%.2f}\n",
+              origin.c_str(),
               static_cast<unsigned long long>(files),
               static_cast<unsigned long long>(bytes),
               mb);
   return 0;
 #else
   (void)dir_arg;
-  std::printf("{\"casRoot\":\"%s\",\"status\":\"posix-scan-stub\"}\n", dir_arg ? dir_arg : ".");
+  std::printf("{\"origin\":\"file://%s\",\"status\":\"posix-scan-stub\"}\n", dir_arg ? dir_arg : ".");
   return 0;
 #endif
 }

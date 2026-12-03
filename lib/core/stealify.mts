@@ -30,14 +30,18 @@ export {
   type TreeNode,
 } from './streams.mts';
 export {
+  AsmUnit,
   B8gModule,
   CompileUnit,
   FfiHandle,
+  asm,
   cc,
   type B8gModInfo,
   type CompileUnitOptions,
   type FfiArg,
   type GlobalFfi,
+  type IsaTier,
+  type UnitLang,
 } from './compile-unit.mts';
 export {
   StealifyLoaderHooks,

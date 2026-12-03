@@ -38,9 +38,13 @@ export interface B8gModInfo {
   readonly arenaMinBytes: number;
 }
 
+export type UnitLang = 'cpp20' | 'c11' | 'asm';
+export type IsaTier = 'x86_64-base' | 'x86_64-avx2' | 'x86_64-avx512' | 'arm64-neon' | 'arm64-dotprod' | 'any';
+
 export interface CompileUnitOptions {
   readonly name?: string;
-  readonly lang?: 'cpp20' | 'c11';
+  readonly lang?: UnitLang;
+  readonly isaTier?: IsaTier;
   readonly casPath?: string;
   readonly deps?: readonly CompileUnit[];
 }
@@ -65,7 +69,8 @@ function fnv1a64Hex(text: string): string {
  */
 export class CompileUnit {
   readonly #name: string;
-  readonly #lang: 'cpp20' | 'c11';
+  readonly #lang: UnitLang;
+  readonly #isaTier: IsaTier;
   readonly #source: string;
   readonly #digest: string;
   readonly #casPath: string;
@@ -74,14 +79,16 @@ export class CompileUnit {
   constructor(source: string, opts: CompileUnitOptions = {}) {
     this.#source = source;
     this.#lang = opts.lang ?? 'cpp20';
-    this.#digest = fnv1a64Hex(`${this.#lang}:${source}`);
+    this.#isaTier = opts.isaTier ?? 'any';
+    this.#digest = fnv1a64Hex(`${this.#lang}:${this.#isaTier}:${source}`);
     this.#name = opts.name ?? `unit-${this.#digest.slice(0, 8)}`;
-    this.#casPath = opts.casPath ?? `blobs/unit/${this.#digest}`;
+    this.#casPath = opts.casPath ?? `blobs/unit/${this.#isaTier}/${this.#digest}`;
     this.#deps = Object.freeze([...(opts.deps ?? [])]);
   }
 
   get name(): string { return this.#name; }
-  get lang(): 'cpp20' | 'c11' { return this.#lang; }
+  get lang(): UnitLang { return this.#lang; }
+  get isaTier(): IsaTier { return this.#isaTier; }
   get source(): string { return this.#source; }
   get digest(): string { return this.#digest; }
   get casPath(): string { return this.#casPath; }
@@ -130,7 +137,7 @@ export class CompileUnit {
     const rcInit = ccMod.init(ab);
     if (rcInit !== 0) { ccMod.close(); throw new Error(`[CompileUnit] stealify-cc init failed (${rcInit})`); }
     dv.setUint32(8, 0, true); // mode = shared
-    dv.setUint32(12, this.#lang === 'cpp20' ? 1 : 0, true);
+    dv.setUint32(12, this.#lang === 'asm' ? 2 : (this.#lang === 'cpp20' ? 1 : 0), true);
     writeCStr(32, 256, outPath);
     writeCStr(544, 512, extraFlags);
     const srcLen = writeCStr(1056, 262144, this.#source);
@@ -234,7 +241,27 @@ export class B8gModule extends FfiHandle {
 }
 
 /**
- * Tagged template compiler primitive:
+ * Native Intel-syntax Assembly Compilation Unit (`asm\`...\``) extending `CompileUnit`.
+ * Tagged with its required `IsaTier` so `CasStream` selects the optimal hardware tier.
+ */
+export class AsmUnit extends CompileUnit {
+  constructor(body: string, opts: Omit<CompileUnitOptions, 'lang'> = {}) {
+    const src = body.includes('.intel_syntax') ? body : `.intel_syntax noprefix\n.text\n${body}\n`;
+    super(src, { ...opts, lang: 'asm', isaTier: opts.isaTier ?? 'x86_64-base' });
+  }
+}
+
+function assembleTemplate(strings: TemplateStringsArray, vals: unknown[]): string {
+  let out = '';
+  for (let i = 0; i < strings.length; i++) {
+    out += strings[i];
+    if (i < vals.length) out += String(vals[i]);
+  }
+  return out;
+}
+
+/**
+ * Tagged template C/C++ compiler primitive:
  *   const unit = cc`int add(int a, int b) { return a + b; }`;
  *   const c11  = cc({ lang: 'c11', name: 'boot' })`...`;
  */
@@ -244,17 +271,27 @@ export function cc(
   first: TemplateStringsArray | CompileUnitOptions,
   ...values: unknown[]
 ): CompileUnit | ((strings: TemplateStringsArray, ...vals: unknown[]) => CompileUnit) {
-  const assemble = (strings: TemplateStringsArray, vals: unknown[]) => {
-    let out = '';
-    for (let i = 0; i < strings.length; i++) {
-      out += strings[i];
-      if (i < vals.length) out += String(vals[i]);
-    }
-    return out;
-  };
   if (Array.isArray(first) && 'raw' in first) {
-    return new CompileUnit(assemble(first as TemplateStringsArray, values));
+    return new CompileUnit(assembleTemplate(first as TemplateStringsArray, values));
   }
   const opts = first as CompileUnitOptions;
-  return (strings: TemplateStringsArray, ...vals: unknown[]) => new CompileUnit(assemble(strings, vals), opts);
+  return (strings: TemplateStringsArray, ...vals: unknown[]) => new CompileUnit(assembleTemplate(strings, vals), opts);
+}
+
+/**
+ * Tagged template native ASM compiler primitive (Intel syntax):
+ *   const k = asm`...`;
+ *   const avx2 = asm({ name: 'gemv', isaTier: 'x86_64-avx2' })`...`;
+ */
+export function asm(strings: TemplateStringsArray, ...values: unknown[]): AsmUnit;
+export function asm(opts: Omit<CompileUnitOptions, 'lang'>): (strings: TemplateStringsArray, ...values: unknown[]) => AsmUnit;
+export function asm(
+  first: TemplateStringsArray | Omit<CompileUnitOptions, 'lang'>,
+  ...values: unknown[]
+): AsmUnit | ((strings: TemplateStringsArray, ...vals: unknown[]) => AsmUnit) {
+  if (Array.isArray(first) && 'raw' in first) {
+    return new AsmUnit(assembleTemplate(first as TemplateStringsArray, values));
+  }
+  const opts = first as Omit<CompileUnitOptions, 'lang'>;
+  return (strings: TemplateStringsArray, ...vals: unknown[]) => new AsmUnit(assembleTemplate(strings, vals), opts);
 }

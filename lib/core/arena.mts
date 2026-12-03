@@ -18,8 +18,66 @@ export const B8G_ARENA_HEADER_BYTES = 64;
 
 export type BackingBuffer = ArrayBuffer | SharedArrayBuffer;
 
+export interface ArenaChunk {
+  readonly offset: number;
+  readonly length: number;
+  readonly end: number;
+  readonly data: Uint8Array;
+}
+
 export function align64(n: number): number {
   return (n + (B8G_ARENA_ALIGN - 1)) & ~(B8G_ARENA_ALIGN - 1);
+}
+
+/**
+ * Positioned, seekable zero-copy range stream over an `ArenaBuffer` (`[start, end)`).
+ */
+export class ArenaRangeStream extends ReadableStream<ArenaChunk> {
+  readonly #start: number;
+  readonly #end: number;
+  readonly #chunkSize: number;
+  readonly #cursor: { pos: number };
+
+  constructor(arena: ArenaBuffer, start = 0, end = arena.byteLength, chunkSize = 4096) {
+    const s = Math.max(0, Math.min(start, arena.byteLength));
+    const e = Math.max(s, Math.min(end, arena.byteLength));
+    const step = Math.max(1, chunkSize);
+    const cursor = { pos: s };
+    super({
+      pull(controller) {
+        if (cursor.pos >= e) {
+          controller.close();
+          return;
+        }
+        const len = Math.min(step, e - cursor.pos);
+        const offset = cursor.pos;
+        const chunkEnd = offset + len;
+        cursor.pos = chunkEnd;
+        controller.enqueue({
+          offset,
+          length: len,
+          end: chunkEnd,
+          data: arena.sliceView(offset, len),
+        });
+      },
+    });
+    this.#start = s;
+    this.#end = e;
+    this.#chunkSize = step;
+    this.#cursor = cursor;
+  }
+
+  get start(): number { return this.#start; }
+  get end(): number { return this.#end; }
+  get chunkSize(): number { return this.#chunkSize; }
+  get position(): number { return this.#cursor.pos; }
+
+  seek(byteOffset: number): void {
+    if (byteOffset < this.#start || byteOffset > this.#end) {
+      throw new RangeError(`[ArenaRangeStream] seek ${byteOffset} outside [${this.#start}, ${this.#end}]`);
+    }
+    this.#cursor.pos = byteOffset;
+  }
 }
 
 /**
@@ -58,6 +116,19 @@ export class ArenaBuffer {
 
   sliceView(byteOffset: number, byteLength: number): Uint8Array {
     return new Uint8Array(this.#buffer, byteOffset, byteLength);
+  }
+
+  /** Zero-copy random-access range read `[start, end)` with explicit byte positions. */
+  readRange(start: number, end: number): ArenaChunk {
+    const s = Math.max(0, Math.min(start, this.byteLength));
+    const e = Math.max(s, Math.min(end, this.byteLength));
+    const length = e - s;
+    return { offset: s, length, end: e, data: this.sliceView(s, length) };
+  }
+
+  /** Positioned, seekable WebStream over `[start, end)` with zero-copy views. */
+  toRangeStream(start = 0, end = this.byteLength, chunkSize = 4096): ArenaRangeStream {
+    return new ArenaRangeStream(this, start, end, chunkSize);
   }
 
   zero(): void {

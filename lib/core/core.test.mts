@@ -44,6 +44,17 @@ slab.freeSlot(s0);
 const frame = new FrameArena(640, 480);
 if (frame.pixels().byteLength !== 640 * 4 * 480) throw new Error('bad FrameArena size');
 
+/* Positioned range reads & seekable ArenaRangeStream */
+const slice = ring.readRange(64, 72);
+if (slice.offset !== 64 || slice.end !== 72 || slice.length !== 8) throw new Error('bad readRange');
+const rs = ring.toRangeStream(64, 128, 16);
+rs.seek(96);
+const rangeOffsets: number[] = [];
+for await (const chunk of rs) rangeOffsets.push(chunk.offset);
+if (rangeOffsets.length !== 2 || rangeOffsets[0] !== 96 || rangeOffsets[1] !== 112) {
+  throw new Error(`bad seeked range offsets: ${rangeOffsets.join(',')}`);
+}
+
 /* Entrypoint priority: .json > .ts > .mts */
 const hooks = new StealifyLoaderHooks();
 const p1 = hooks.resolveFolder('mod', (p) => p === 'mod/stealify.json' || p === 'mod/stealify.ts' || p === 'mod/stealify.mts');

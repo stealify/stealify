@@ -9,6 +9,7 @@
 
 export {
   ArenaBuffer,
+  ArenaRangeStream,
   B8gArenaV1,
   B8G_ARENA_ALIGN,
   B8G_ARENA_HEADER_BYTES,
@@ -17,6 +18,7 @@ export {
   RingArena,
   SlabArena,
   align64,
+  type ArenaChunk,
   type BackingBuffer,
 } from './arena.mts';
 export {

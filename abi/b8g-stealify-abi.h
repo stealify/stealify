@@ -102,4 +102,7 @@ static inline void b8g_klog_push(b8g_klog_t *log, const char *msg) {
   if (log->count < B8G_KLOG_CAP) log->count++;
 }
 
-/* Backward-compatible aliases */\n#define B8G_LO_ABI_MAGIC B8G_STEALIFY_ABI_MAGIC\n#define B8G_LO_ABI_VER   B8G_STEALIFY_ABI_VER\n#define B8G_LO_EXPORT    B8G_STEALIFY_EXPORT\n
+/* Backward-compatible aliases */
+#define B8G_LO_ABI_MAGIC B8G_STEALIFY_ABI_MAGIC
+#define B8G_LO_ABI_VER   B8G_STEALIFY_ABI_VER
+#define B8G_LO_EXPORT    B8G_STEALIFY_EXPORT

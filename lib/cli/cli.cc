@@ -214,9 +214,17 @@ static int cmd_native_repl() {
 
 static int exec_mts_entrypoint(const std::string &script_path, int arg_start, int argc, char **argv) {
 #if defined(_WIN32)
-  SetEnvironmentVariableA("STEALIFY_EXE_DIR", exe_dir().c_str());
+  std::string dir = exe_dir();
+  SetEnvironmentVariableA("STEALIFY_EXE_DIR", dir.c_str());
   SetEnvironmentVariableA("STEALIFY_ENTRYPOINT", script_path.c_str());
-  std::string cmd = "node \"" + script_path + "\"";
+  std::string bootstrap = dir + PATH_SEP + "bootstrap-lo.mts";
+  std::string cmd = "node";
+  if (file_exists(bootstrap)) {
+    cmd += " --import \"file:///";
+    for (char c : bootstrap) cmd += (c == '\\' ? '/' : c);
+    cmd += "\"";
+  }
+  cmd += " \"" + script_path + "\"";
   for (int i = arg_start; i < argc; ++i) {
     cmd += " \"";
     cmd += argv[i];

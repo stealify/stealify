@@ -1,24 +1,58 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /**
- * stealify.mts — Live StealifyLang CLI Entrypoint (Zero C++ Rebuilds!).
+ * stealify.mts — Live StealifyLang CLI Entrypoint (Zero C++ Rebuilds · ZERO `node:*` imports!).
+ *
+ * Uses ONLY `globalThis.lo` and `globalThis.stealifyModules`:
+ *   - `const fs = stealifyModules.load('fs')` (or `lo.fs`)
+ *   - `lo.args`, `lo.env`, `lo.cwd()`
  *
  * Dispatched automatically by the build-once `stealify.exe` (`lib/cli/cli.cc`):
  *   1. `./stealify.mts` in CWD (if present)
  *   2. `<exeDir>/stealify.mts` next to `stealify.exe` (default global CLI)
- *
- * Edit this file directly to add/evolve commands — `stealify.exe` never needs rebuilding.
  */
 
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+interface LoFs {
+  exists(p: string): boolean;
+  isDir(p: string): boolean;
+  isFile(p: string): boolean;
+  statSize(p: string): number;
+  readDir(dir: string): { name: string; isDir: boolean; isFile: boolean }[];
+  readText(p: string): string;
+  writeText(p: string, text: string): void;
+  join(...parts: string[]): string;
+  resolve(...parts: string[]): string;
+  toFileUri(p: string): string;
+}
 
-const args = process.argv.slice(2);
+interface LoRuntime {
+  readonly runtime: string;
+  readonly platform: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  cwd(): string;
+  load<T = unknown>(name: string): T;
+  readonly fs: LoFs;
+}
+
+interface StealifyModules {
+  load<T = unknown>(name: string): T;
+  list(): readonly string[];
+}
+
+declare global {
+  var lo: LoRuntime;
+  var stealifyModules: StealifyModules;
+}
+
+const fs = globalThis.stealifyModules.load<LoFs>('fs');
+const args = globalThis.lo.args;
 const cmd = args[0] ?? '--help';
 
 function printHelp(): void {
-  console.log(`stealify 2.0.0 (live stealify.mts · zero-rebuild CLI)
-Entrypoint: ${process.env.STEALIFY_ENTRYPOINT ?? import.meta.url}
+  console.log(`stealify 2.0.0 (pure stealify.mts · globalThis.lo + stealifyModules · zero node:* imports)
+Runtime:    ${lo.runtime} (${lo.platform})
+Modules:    ${stealifyModules.list().join(', ')}
+Entrypoint: ${lo.env.STEALIFY_ENTRYPOINT ?? 'stealify.mts'}
 
 Usage:
   stealify                              Run ./stealify.mts in CWD, else <exeDir>/stealify.mts, else REPL
@@ -29,21 +63,16 @@ Usage:
   stealify cas [dir] [--all]            Smart CAS discovery (skips empty dirs) + bucket/triplet breakdown
   stealify cas view [dir] [--out f]     Generate unified <b8g-cas-viewer> HTML5 dashboard (zero HTTP server)
   stealify triplets [dir]               List all registered Blast Triplets in index/triplet-index.json
+  stealify modules                      List loaded stealifyModules
   stealify <script.js|mts> [args...]    Execute an explicit script file`);
 }
 
 function dirHasAnyFile(dir: string, depth = 0): boolean {
-  if (depth > 4 || !existsSync(dir)) return false;
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return false;
-  }
-  for (const e of entries) {
-    if (e.isDirectory()) {
-      if (dirHasAnyFile(join(dir, e.name), depth + 1)) return true;
-    } else if (e.isFile()) {
+  if (depth > 4 || !fs.exists(dir)) return false;
+  for (const e of fs.readDir(dir)) {
+    if (e.isDir) {
+      if (dirHasAnyFile(fs.join(dir, e.name), depth + 1)) return true;
+    } else if (e.isFile) {
       return true;
     }
   }
@@ -54,19 +83,14 @@ function discoverCasCandidates(): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   const add = (p: string | undefined) => {
-    if (!p || !existsSync(p)) return;
-    const abs = resolve(p);
+    if (!p || !fs.exists(p)) return;
+    const abs = fs.resolve(p);
     const key = abs.toLowerCase();
-    if (seen.has(key)) return;
-    try {
-      if (!statSync(abs).isDirectory()) return;
-    } catch {
-      return;
-    }
+    if (seen.has(key) || !fs.isDir(abs)) return;
     seen.add(key);
     out.push(abs);
   };
-  add(process.env.AWESOME_OS_CAS);
+  add(lo.env.AWESOME_OS_CAS);
   for (const rel of [
     '.awesome-oci', 'awesome-os.oci', 'v11',
     '../.awesome-oci', '../awesome-os.oci',
@@ -85,22 +109,15 @@ function scanDir(root: string, relPrefix: string, top: FileStat[], depth: number
   if (depth > 6) return { files: 0, bytes: 0 };
   let files = 0;
   let bytes = 0;
-  const dir = relPrefix ? join(root, relPrefix) : root;
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return { files: 0, bytes: 0 };
-  }
-  for (const e of entries) {
+  const dir = relPrefix ? fs.join(root, relPrefix) : root;
+  for (const e of fs.readDir(dir)) {
     const rel = relPrefix ? `${relPrefix}/${e.name}` : e.name;
-    if (e.isDirectory()) {
+    if (e.isDir) {
       const sub = scanDir(root, rel, top, depth + 1);
       files += sub.files;
       bytes += sub.bytes;
-    } else if (e.isFile()) {
-      let sz = 0;
-      try { sz = statSync(join(root, rel)).size; } catch {}
+    } else if (e.isFile) {
+      const sz = fs.statSize(fs.join(root, rel));
       files++;
       bytes += sz;
       if (top.length < 20) {
@@ -118,11 +135,11 @@ function scanDir(root: string, relPrefix: string, top: FileStat[], depth: number
 }
 
 function scanCasRoot(absRoot: string, skippedEmpty: string[]) {
-  const hasOciLayout = existsSync(join(absRoot, 'oci-layout'));
-  const hasIndexJson = existsSync(join(absRoot, 'index.json'));
-  const hasTripletIndex = existsSync(join(absRoot, 'index', 'triplet-index.json'));
-  const hasV11 = existsSync(join(absRoot, 'v11')) || existsSync(join(absRoot, 'files'));
-  const hasBlobs = existsSync(join(absRoot, 'blobs')) || existsSync(join(absRoot, 'images'));
+  const hasOciLayout = fs.exists(fs.join(absRoot, 'oci-layout'));
+  const hasIndexJson = fs.exists(fs.join(absRoot, 'index.json'));
+  const hasTripletIndex = fs.exists(fs.join(absRoot, 'index', 'triplet-index.json'));
+  const hasV11 = fs.exists(fs.join(absRoot, 'v11')) || fs.exists(fs.join(absRoot, 'files'));
+  const hasBlobs = fs.exists(fs.join(absRoot, 'blobs')) || fs.exists(fs.join(absRoot, 'images'));
   const casDetected = hasOciLayout || hasIndexJson || hasTripletIndex || hasV11 || hasBlobs;
 
   const buckets: BucketStat[] = [];
@@ -130,14 +147,14 @@ function scanCasRoot(absRoot: string, skippedEmpty: string[]) {
   let totalFiles = 0;
   let totalBytes = 0;
 
-  for (const e of readdirSync(absRoot, { withFileTypes: true })) {
-    if (e.isDirectory()) {
+  for (const e of fs.readDir(absRoot)) {
+    if (e.isDir) {
       const st = scanDir(absRoot, e.name, topFiles, 1);
       totalFiles += st.files;
       totalBytes += st.bytes;
       buckets.push({ name: e.name, files: st.files, bytes: st.bytes, megabytes: Number((st.bytes / 1048576).toFixed(2)) });
-    } else if (e.isFile()) {
-      const sz = statSync(join(absRoot, e.name)).size;
+    } else if (e.isFile) {
+      const sz = fs.statSize(fs.join(absRoot, e.name));
       totalFiles++;
       totalBytes += sz;
       topFiles.push({ path: e.name, bytes: sz, megabytes: Number((sz / 1048576).toFixed(2)) });
@@ -148,10 +165,10 @@ function scanCasRoot(absRoot: string, skippedEmpty: string[]) {
   topFiles.splice(20);
 
   const blobSubdirs: BucketStat[] = [];
-  const blobsDir = join(absRoot, 'blobs');
-  if (existsSync(blobsDir)) {
-    for (const e of readdirSync(blobsDir, { withFileTypes: true })) {
-      if (e.isDirectory()) {
+  const blobsDir = fs.join(absRoot, 'blobs');
+  if (fs.exists(blobsDir)) {
+    for (const e of fs.readDir(blobsDir)) {
+      if (e.isDir) {
         const st = scanDir(absRoot, `blobs/${e.name}`, [], 2);
         blobSubdirs.push({ name: e.name, files: st.files, bytes: st.bytes, megabytes: Number((st.bytes / 1048576).toFixed(2)) });
       }
@@ -161,7 +178,7 @@ function scanCasRoot(absRoot: string, skippedEmpty: string[]) {
 
   return {
     absRoot,
-    origin: pathToFileURL(absRoot).href,
+    origin: fs.toFileUri(absRoot),
     casDetected,
     hasOciLayout,
     hasIndexJson,
@@ -178,19 +195,19 @@ function scanCasRoot(absRoot: string, skippedEmpty: string[]) {
 }
 
 function resolveCas(dirArg?: string): { root: string; skipped: string[] } {
-  if (dirArg) return { root: resolve(dirArg), skipped: [] };
+  if (dirArg) return { root: fs.resolve(dirArg), skipped: [] };
   const skipped: string[] = [];
   for (const c of discoverCasCandidates()) {
     if (dirHasAnyFile(c)) return { root: c, skipped };
-    skipped.push(pathToFileURL(c).href);
+    skipped.push(fs.toFileUri(c));
   }
-  return { root: resolve('.'), skipped };
+  return { root: fs.resolve('.'), skipped };
 }
 
 function readJsonOrNull(p: string): string {
-  if (!existsSync(p)) return 'null';
+  if (!fs.exists(p)) return 'null';
   try {
-    const raw = readFileSync(p, 'utf8').trim();
+    const raw = fs.readText(p).trim();
     return raw || 'null';
   } catch {
     return 'null';
@@ -198,8 +215,8 @@ function readJsonOrNull(p: string): string {
 }
 
 function writeUnifiedCasViewer(scan: ReturnType<typeof scanCasRoot>, outHtml: string): void {
-  const indexJson = readJsonOrNull(join(scan.absRoot, 'index.json'));
-  const tripletJson = readJsonOrNull(join(scan.absRoot, 'index', 'triplet-index.json'));
+  const indexJson = readJsonOrNull(fs.join(scan.absRoot, 'index.json'));
+  const tripletJson = readJsonOrNull(fs.join(scan.absRoot, 'index', 'triplet-index.json'));
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -310,13 +327,15 @@ customElements.define('b8g-cas-viewer', B8gCasViewer);
 </script>
 </body>
 </html>`;
-  const absOut = resolve(outHtml);
-  writeFileSync(absOut, html, 'utf8');
-  console.log(JSON.stringify({ viewer: pathToFileURL(absOut).href, origin: scan.origin, files: scan.files, megabytes: scan.megabytes, hasTripletIndex: scan.hasTripletIndex }));
+  const absOut = fs.resolve(outHtml);
+  fs.writeText(absOut, html);
+  console.log(JSON.stringify({ viewer: fs.toFileUri(absOut), origin: scan.origin, files: scan.files, megabytes: scan.megabytes, hasTripletIndex: scan.hasTripletIndex }));
 }
 
 if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
   printHelp();
+} else if (cmd === 'modules') {
+  console.log(JSON.stringify({ runtime: lo.runtime, modules: stealifyModules.list() }));
 } else if (cmd === 'cas') {
   let flagAll = false;
   let flagView = false;
@@ -340,11 +359,11 @@ if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
   }
 } else if (cmd === 'triplets') {
   const { root } = resolveCas(args[1]);
-  const p = join(root, 'index', 'triplet-index.json');
-  if (!existsSync(p)) {
-    console.log(JSON.stringify({ origin: pathToFileURL(root).href, triplets: [] }));
+  const p = fs.join(root, 'index', 'triplet-index.json');
+  if (!fs.exists(p)) {
+    console.log(JSON.stringify({ origin: fs.toFileUri(root), triplets: [] }));
   } else {
-    console.log(readFileSync(p, 'utf8'));
+    console.log(fs.readText(p));
   }
 } else {
   printHelp();

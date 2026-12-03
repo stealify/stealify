@@ -1,13 +1,21 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 import {
+  ArenaHydrateTransform,
   AstTransform,
   B8G_ARENA_MAGIC,
+  BootStream,
+  CapnCapabilityBus,
+  CapnSegment,
+  CasStream,
+  CdpArenaTransport,
+  CdpBus,
   CompileUnit,
   FrameArena,
   Pipeline7Tuple,
   RingArena,
   SlabArena,
   StealifyLoaderHooks,
+  VmRunSink,
   cc,
 } from './stealify.mts';
 
@@ -62,12 +70,49 @@ const p2 = hooks.resolveFolder('mod', (p) => p === 'mod/stealify.ts' || p === 'm
 const p3 = hooks.resolveFolder('mod', (p) => p === 'mod/stealify.mts');
 if (p1?.kind !== 'json' || p2?.kind !== 'ts' || p3?.kind !== 'mts') throw new Error('bad priority order');
 
+/* Boot -> CAS -> ArenaHydrate -> VmRunSink */
+const boot = BootStream.fromHost('file:///E:/awesome-os.oci', 'whp');
+const cas = new CasStream('file:///E:/awesome-os.oci', [
+  { kind: 'ring', name: 'ttyS0', origin: 'cas://ttyS0', digest: 'sha512:aaa', byteLength: 4096, shared: true },
+  { kind: 'frame', name: 'virtio-gpu', origin: 'cas://gpu', digest: 'sha512:bbb', byteLength: 0, width: 320, height: 240 },
+]);
+const vmSink = new VmRunSink();
+await new Pipeline7Tuple(cas).branch(new ArenaHydrateTransform()).drain(vmSink);
+if (!vmSink.getArena('ttyS0')?.verifyHeader() || !vmSink.getArena('virtio-gpu')?.verifyHeader()) {
+  throw new Error('VM arena hydration failed');
+}
+
+/* 1,024 parallel CDP contexts + Cap'n Proto zero-copy bus + CDP<->Cap'n bridge */
+const cdp = new CdpBus();
+const capn = new CapnCapabilityBus();
+const echoCap = capn.exportCapability((_m, payload) => payload);
+capn.mountOnCdp(cdp);
+
+const sessions = Array.from({ length: 1024 }, (_, i) => cdp.attach(`vm-${i}`));
+const replies = await Promise.all(
+  sessions.map((s, i) => s.send('Capn.invoke', { capId: echoCap, methodId: 1, callId: i, text: `ctx-${i}` })),
+);
+if (cdp.sessionCount !== 1024 || replies[1023].result?.text !== 'ctx-1023') {
+  throw new Error('1024 parallel CDP+Capn contexts failed');
+}
+
+/* Cap'n binary frame roundtrip over RingArena */
+const seg = new CapnSegment(4096);
+const wire = seg.encodeEnvelope({ capId: echoCap, methodId: 7, callId: 99, payload: new Uint8Array([9, 8, 7]) });
+const decoded = CapnSegment.decodeEnvelope(wire);
+if (decoded.capId !== echoCap || decoded.methodId !== 7 || decoded.payload[2] !== 7) {
+  throw new Error('CapnSegment decode mismatch');
+}
+const cdpTransport = new CdpArenaTransport(vmSink.getArena<RingArena>('ttyS0')!);
+cdpTransport.write({ id: 1, sessionId: 's-1', method: 'Runtime.evaluate' });
+const cdpBack = cdpTransport.read();
+if (cdpBack?.method !== 'Runtime.evaluate') throw new Error('CdpArenaTransport roundtrip failed');
+
 console.log(JSON.stringify({
   status: 'PASS',
-  linked: linked.name,
-  drained: sunk,
-  ringMagic: '0x' + ring.magic.toString(16),
-  slabAligned: slab.slotSize,
-  frameBytes: frame.pixels().byteLength,
+  bootFacts: boot.facts.length,
+  vmArenas: [...vmSink.arenas.keys()],
+  cdpParallelSessions: cdp.sessionCount,
+  capnRoundtripBytes: wire.byteLength,
   priority: [p1.kind, p2.kind, p3.kind],
 }));

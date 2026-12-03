@@ -45,3 +45,30 @@ export {
   type ResolvedEntrypoint,
   type StealifyManifest,
 } from './loader-hooks.mts';
+export {
+  ArenaHydrateTransform,
+  BootStream,
+  CasStream,
+  VirtioTransform,
+  VmRunSink,
+  type BootFact,
+  type CasRef,
+  type HydratedArena,
+  type HypervisorKind,
+} from './boot-vm.mts';
+export {
+  CdpArenaTransport,
+  CdpBus,
+  CdpSession,
+  type CdpError,
+  type CdpMessage,
+  type CdpMethodHandler,
+} from './cdp-bus.mts';
+export {
+  CAPN_WORD_BYTES,
+  CapnCapabilityBus,
+  CapnSegment,
+  alignWord8,
+  type CapnEnvelope,
+  type CapnHandler,
+} from './capn-bus.mts';

@@ -78,3 +78,8 @@ export {
   SpinWaveTransform,
   type SpinWaveBatch,
 } from './spinwave-stream.mts';
+export {
+  EsSubsetParser,
+  EsToC11Transform,
+  compileEsSubsetToUnit,
+} from './es-to-c11.mts';

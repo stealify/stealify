@@ -107,6 +107,44 @@ export class CompileUnit {
     visit(this, 0);
     return new AstStream(nodes, `cas://${this.#casPath}`);
   }
+
+  /**
+   * Compile this unit natively via `stealify-cc.dll` strictly over `globalThis.ffi`
+   * and return a live `FfiHandle` ready to invoke exported C symbols.
+   */
+  compileToHandle(outPath: string, ccDllPath = 'stealify-cc.dll', extraFlags = ''): FfiHandle {
+    const ccMod = globalThis.ffi.b8g(ccDllPath);
+    const info = ccMod.info();
+    const ab = new ArrayBuffer(info.arenaMinBytes);
+    const dv = new DataView(ab);
+    const bytes = new Uint8Array(ab);
+    const enc = new TextEncoder();
+    const writeCStr = (off: number, maxLen: number, s: string) => {
+      const b = enc.encode(s);
+      const n = Math.min(b.length, maxLen - 1);
+      bytes.set(b.subarray(0, n), off);
+      bytes[off + n] = 0;
+      return n;
+    };
+
+    const rcInit = ccMod.init(ab);
+    if (rcInit !== 0) { ccMod.close(); throw new Error(`[CompileUnit] stealify-cc init failed (${rcInit})`); }
+    dv.setUint32(8, 0, true); // mode = shared
+    dv.setUint32(12, this.#lang === 'cpp20' ? 1 : 0, true);
+    writeCStr(32, 256, outPath);
+    writeCStr(544, 512, extraFlags);
+    const srcLen = writeCStr(1056, 262144, this.#source);
+    dv.setUint32(16, srcLen, true);
+
+    const rc = ccMod.step(1, 0n);
+    const logLen = dv.getUint32(20, true);
+    const log = logLen > 0 ? new TextDecoder().decode(bytes.subarray(263200, 263200 + logLen)) : '';
+    ccMod.close();
+    if (rc !== 0n) {
+      throw new Error(`[CompileUnit] native compile failed (rc=${rc}):\n${log}`);
+    }
+    return new FfiHandle(outPath, this);
+  }
 }
 
 /**

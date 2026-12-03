@@ -14,6 +14,7 @@ import {
   Pipeline7Tuple,
   RingArena,
   SlabArena,
+  SpinWaveDag,
   StealifyLoaderHooks,
   VmRunSink,
   cc,
@@ -108,11 +109,27 @@ cdpTransport.write({ id: 1, sessionId: 's-1', method: 'Runtime.evaluate' });
 const cdpBack = cdpTransport.read();
 if (cdpBack?.method !== 'Runtime.evaluate') throw new Error('CdpArenaTransport roundtrip failed');
 
+/* SpinWave Dirty-Wave DAG driving CdpBus & CapnCapabilityBus in lockstep wave fronts */
+const dag = new SpinWaveDag<{ id: number; sessionId: string; method: string; params: Record<string, unknown> }>();
+const nRoot = dag.addNode({ id: 1, sessionId: 's-1', method: 'Capn.invoke', params: { capId: echoCap, text: 'wave0' } });
+const nL = dag.addNode({ id: 2, sessionId: 's-2', method: 'Capn.invoke', params: { capId: echoCap, text: 'wave1-L' } });
+const nR = dag.addNode({ id: 3, sessionId: 's-3', method: 'Capn.invoke', params: { capId: echoCap, text: 'wave1-R' } });
+const nSink = dag.addNode({ id: 4, sessionId: 's-4', method: 'Capn.invoke', params: { capId: echoCap, text: 'wave2-sink' } });
+dag.addEdge(nRoot, nL).addEdge(nRoot, nR).addEdge(nL, nSink).addEdge(nR, nSink);
+dag.markDirty(nRoot);
+
+const waveSizes: number[] = [];
+await new Pipeline7Tuple(dag.toWaveStream())
+  .branch(cdp.toSpinWaveTransform())
+  .drain(new WritableStream({ write(batch) { waveSizes.push(batch.items.length); } }));
+if (waveSizes.join(',') !== '1,2,1') throw new Error(`unexpected SpinWave fronts: ${waveSizes.join(',')}`);
+
 console.log(JSON.stringify({
   status: 'PASS',
   bootFacts: boot.facts.length,
   vmArenas: [...vmSink.arenas.keys()],
   cdpParallelSessions: cdp.sessionCount,
   capnRoundtripBytes: wire.byteLength,
+  spinWaveFronts: waveSizes,
   priority: [p1.kind, p2.kind, p3.kind],
 }));

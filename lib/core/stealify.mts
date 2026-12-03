@@ -72,3 +72,9 @@ export {
   type CapnEnvelope,
   type CapnHandler,
 } from './capn-bus.mts';
+export {
+  SpinWaveDag,
+  SpinWaveStream,
+  SpinWaveTransform,
+  type SpinWaveBatch,
+} from './spinwave-stream.mts';

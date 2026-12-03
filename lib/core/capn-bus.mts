@@ -17,6 +17,7 @@
 
 import { ArenaBuffer, type BackingBuffer } from './arena.mts';
 import type { CdpBus, CdpMessage } from './cdp-bus.mts';
+import { SpinWaveTransform } from './spinwave-stream.mts';
 
 export const CAPN_WORD_BYTES = 8;
 
@@ -122,6 +123,11 @@ export class CapnCapabilityBus {
         controller.enqueue(seg.encodeEnvelope(resp));
       },
     });
+  }
+
+  /** High-throughput SpinWave DAG wave-front executor over `CapnCapabilityBus`. */
+  toSpinWaveTransform(): SpinWaveTransform<CapnEnvelope, CapnEnvelope> {
+    return new SpinWaveTransform<CapnEnvelope, CapnEnvelope>((env) => this.invoke(env));
   }
 
   /** Bridge Cap'n capabilities onto a `CdpBus` under `Capn.invoke` for legacy-world links. */

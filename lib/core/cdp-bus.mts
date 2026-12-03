@@ -10,6 +10,7 @@
  */
 
 import type { RingArena } from './arena.mts';
+import { SpinWaveTransform } from './spinwave-stream.mts';
 
 export interface CdpError {
   readonly code: number;
@@ -149,6 +150,11 @@ export class CdpBus {
         }
       },
     });
+  }
+
+  /** High-throughput SpinWave DAG wave-front executor over `CdpBus`. */
+  toSpinWaveTransform(): SpinWaveTransform<CdpMessage, CdpMessage> {
+    return new SpinWaveTransform<CdpMessage, CdpMessage>((msg) => this.dispatch(msg));
   }
 }
 

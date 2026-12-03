@@ -115,18 +115,59 @@ static std::string to_file_uri(const std::string &abs_path) {
   return out;
 }
 
+static bool dir_exists(const std::string &p) {
+#if defined(_WIN32)
+  DWORD attr = GetFileAttributesA(p.c_str());
+  return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
+#else
+  (void)p;
+  return false;
+#endif
+}
+
+static std::string resolve_cas_root(const char *dir_arg) {
+#if defined(_WIN32)
+  auto full_of = [](const std::string &p) -> std::string {
+    char buf[MAX_PATH]{};
+    DWORD n = GetFullPathNameA(p.c_str(), MAX_PATH, buf, nullptr);
+    return (n > 0 && n < MAX_PATH) ? std::string(buf) : p;
+  };
+  if (dir_arg) return full_of(dir_arg);
+  char env_buf[MAX_PATH]{};
+  DWORD env_n = GetEnvironmentVariableA("AWESOME_OS_CAS", env_buf, MAX_PATH);
+  if (env_n > 0 && env_n < MAX_PATH && dir_exists(env_buf)) {
+    return full_of(env_buf);
+  }
+  const char *candidates[] = {
+    ".awesome-oci",
+    "v11",
+    "..\\awesome-os.oci",
+    "..\\.awesome-oci",
+    "..\\..\\awesome-os.oci",
+  };
+  for (const char *c : candidates) {
+    if (dir_exists(c)) return full_of(c);
+  }
+  return full_of(".");
+#else
+  return dir_arg ? std::string(dir_arg) : std::string(".");
+#endif
+}
+
 static int cmd_cas_summary(const char *dir_arg) {
 #if defined(_WIN32)
-  char full_buf[MAX_PATH]{};
-  const char *raw = dir_arg ? dir_arg : ".";
-  DWORD n = GetFullPathNameA(raw, MAX_PATH, full_buf, nullptr);
-  std::string abs_root = (n > 0 && n < MAX_PATH) ? std::string(full_buf) : std::string(raw);
+  std::string abs_root = resolve_cas_root(dir_arg);
   std::string origin = to_file_uri(abs_root);
+  bool has_v11 = dir_exists(abs_root + "\\v11") || dir_exists(abs_root + "\\files");
+  bool has_images = dir_exists(abs_root + "\\images") || dir_exists(abs_root + "\\blobs");
+  bool cas_detected = has_v11 || has_images || abs_root.find("oci") != std::string::npos;
   uint64_t files = 0, bytes = 0;
   scan_dir_stats(abs_root, files, bytes, 0);
   double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
-  std::printf("{\"origin\":\"%s\",\"files\":%llu,\"bytes\":%llu,\"megabytes\":%.2f}\n",
+  std::printf("{\"origin\":\"%s\",\"casDetected\":%s,\"hasV11\":%s,\"files\":%llu,\"bytes\":%llu,\"megabytes\":%.2f}\n",
               origin.c_str(),
+              cas_detected ? "true" : "false",
+              has_v11 ? "true" : "false",
               static_cast<unsigned long long>(files),
               static_cast<unsigned long long>(bytes),
               mb);

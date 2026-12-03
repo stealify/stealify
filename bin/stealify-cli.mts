@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
     return cmd_load_module(argv[2]);
   }
   if (arg1 == "cas") {
-    return cmd_cas_summary(argc >= 3 ? argv[2] : ".");
+    return cmd_cas_summary(argc >= 3 ? argv[2] : nullptr);
   }
   return cmd_exec_mts(argc, argv);
 }

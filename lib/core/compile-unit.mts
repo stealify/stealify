@@ -1,0 +1,222 @@
+/* SPDX-License-Identifier: BSD-3-Clause */
+/**
+ * stealify/lib/core/compile-unit.mts — Pure Class Hierarchy over `cc\`...\`` and `globalThis.ffi`.
+ *
+ * Hierarchy:
+ *   CompileUnit          (returned by `cc\`...\``, holds source + Blast Triplet + link graph)
+ *     └── FfiHandle      (extends CompileUnit — opens native library via `globalThis.ffi`)
+ *           └── B8gModule (extends FfiHandle — 4-symbol `b8g-stealify-abi.h` contract)
+ *
+ * ZERO `node:*` imports. ZERO `b8g-cc` CLI abstractions. Pure FFI boundary.
+ */
+
+import { AstStream, type AstNode } from './streams.mts';
+
+export type FfiArg = bigint | number | string | ArrayBuffer | ArrayBufferView;
+
+export interface GlobalFfi {
+  readonly v8: string;
+  readonly platform: string;
+  readonly abi: string;
+  open(path: string): bigint;
+  sym(handle: bigint, name: string): bigint;
+  close(handle: bigint): boolean;
+  call(fnPtr: bigint, ...args: FfiArg[]): bigint;
+  b8g(path: string): {
+    info(): B8gModInfo;
+    init(arena: ArrayBuffer): number;
+    step(op: number, arg?: bigint): bigint;
+    close(): void;
+  };
+}
+
+export interface B8gModInfo {
+  readonly name: string;
+  readonly ociRef: string;
+  readonly magic: number;
+  readonly abiVersion: number;
+  readonly arenaMinBytes: number;
+}
+
+export interface CompileUnitOptions {
+  readonly name?: string;
+  readonly lang?: 'cpp20' | 'c11';
+  readonly casPath?: string;
+  readonly deps?: readonly CompileUnit[];
+}
+
+declare global {
+  var ffi: GlobalFfi;
+}
+
+function fnv1a64Hex(text: string): string {
+  let h = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  for (let i = 0; i < text.length; i++) {
+    h ^= BigInt(text.charCodeAt(i));
+    h = (h * prime) & 0xffffffffffffffffn;
+  }
+  return h.toString(16).padStart(16, '0');
+}
+
+/**
+ * Layer 0 — Compilation Unit Handle returned by `cc\`...\``.
+ * Encapsulates source, deterministic content identity, and link dependencies up to the `b8g-abi` boundary.
+ */
+export class CompileUnit {
+  readonly #name: string;
+  readonly #lang: 'cpp20' | 'c11';
+  readonly #source: string;
+  readonly #digest: string;
+  readonly #casPath: string;
+  readonly #deps: readonly CompileUnit[];
+
+  constructor(source: string, opts: CompileUnitOptions = {}) {
+    this.#source = source;
+    this.#lang = opts.lang ?? 'cpp20';
+    this.#digest = fnv1a64Hex(`${this.#lang}:${source}`);
+    this.#name = opts.name ?? `unit-${this.#digest.slice(0, 8)}`;
+    this.#casPath = opts.casPath ?? `blobs/unit/${this.#digest}`;
+    this.#deps = Object.freeze([...(opts.deps ?? [])]);
+  }
+
+  get name(): string { return this.#name; }
+  get lang(): 'cpp20' | 'c11' { return this.#lang; }
+  get source(): string { return this.#source; }
+  get digest(): string { return this.#digest; }
+  get casPath(): string { return this.#casPath; }
+  get deps(): readonly CompileUnit[] { return this.#deps; }
+
+  /** Link additional units together into a new encapsulated CompileUnit up to the b8g-abi boundary. */
+  link(...units: CompileUnit[]): CompileUnit {
+    const mergedSource = [this.#source, ...units.map((u) => u.source)].join('\n');
+    return new CompileUnit(mergedSource, {
+      name: this.#name,
+      lang: this.#lang,
+      deps: [...this.#deps, ...units],
+    });
+  }
+
+  /** Stream this compilation unit and its dependency tree linearly as an `AstStream`. */
+  toAstStream(): AstStream {
+    const nodes: AstNode[] = [];
+    const visit = (u: CompileUnit, depth: number) => {
+      nodes.push({ kind: 'CompileUnit', depth, name: u.name, value: u.digest });
+      for (const dep of u.deps) visit(dep, depth + 1);
+    };
+    visit(this, 0);
+    return new AstStream(nodes, `cas://${this.#casPath}`);
+  }
+}
+
+/**
+ * Layer 1 — Native FFI Handle extending `CompileUnit`.
+ * Opens the linked binary strictly through `globalThis.ffi`.
+ */
+export class FfiHandle extends CompileUnit {
+  #handle: bigint;
+  readonly #binaryPath: string;
+
+  constructor(binaryPath: string, unit?: CompileUnit) {
+    super(unit?.source ?? '', {
+      name: unit?.name ?? binaryPath,
+      lang: unit?.lang ?? 'cpp20',
+      casPath: unit?.casPath ?? binaryPath,
+      deps: unit?.deps,
+    });
+    this.#binaryPath = binaryPath;
+    this.#handle = globalThis.ffi.open(binaryPath);
+    if (this.#handle === 0n) {
+      throw new Error(`[FfiHandle] failed to open native binary: ${binaryPath}`);
+    }
+  }
+
+  get binaryPath(): string { return this.#binaryPath; }
+  get handle(): bigint { return this.#handle; }
+  get isOpen(): boolean { return this.#handle !== 0n; }
+
+  sym(symbolName: string): bigint {
+    if (this.#handle === 0n) throw new Error(`[FfiHandle] handle closed: ${this.#binaryPath}`);
+    const ptr = globalThis.ffi.sym(this.#handle, symbolName);
+    if (ptr === 0n) throw new Error(`[FfiHandle] symbol not found: ${symbolName} in ${this.#binaryPath}`);
+    return ptr;
+  }
+
+  call(symbolOrPtr: string | bigint, ...args: FfiArg[]): bigint {
+    const ptr = typeof symbolOrPtr === 'string' ? this.sym(symbolOrPtr) : symbolOrPtr;
+    return globalThis.ffi.call(ptr, ...args);
+  }
+
+  close(): void {
+    if (this.#handle !== 0n) {
+      globalThis.ffi.close(this.#handle);
+      this.#handle = 0n;
+    }
+  }
+}
+
+/**
+ * Layer 2 — 4-Symbol `b8g-stealify-abi.h` Module Handle extending `FfiHandle`.
+ */
+export class B8gModule extends FfiHandle {
+  readonly #raw: ReturnType<GlobalFfi['b8g']>;
+  #arena: ArrayBuffer | null = null;
+
+  constructor(binaryPath: string, unit?: CompileUnit) {
+    super(binaryPath, unit);
+    this.#raw = globalThis.ffi.b8g(binaryPath);
+  }
+
+  info(): B8gModInfo {
+    return this.#raw.info();
+  }
+
+  init(arena?: ArrayBuffer): ArrayBuffer {
+    const min = this.info().arenaMinBytes;
+    const buf = arena ?? new ArrayBuffer(min);
+    const rc = this.#raw.init(buf);
+    if (rc !== 0) throw new Error(`[B8gModule] b8g_mod_init failed (rc=${rc}) for ${this.binaryPath}`);
+    this.#arena = buf;
+    return buf;
+  }
+
+  step(op: number, arg: bigint = 0n): bigint {
+    return this.#raw.step(op, arg);
+  }
+
+  get arena(): ArrayBuffer | null {
+    return this.#arena;
+  }
+
+  override close(): void {
+    this.#raw.close();
+    this.#arena = null;
+    super.close();
+  }
+}
+
+/**
+ * Tagged template compiler primitive:
+ *   const unit = cc`int add(int a, int b) { return a + b; }`;
+ *   const c11  = cc({ lang: 'c11', name: 'boot' })`...`;
+ */
+export function cc(strings: TemplateStringsArray, ...values: unknown[]): CompileUnit;
+export function cc(opts: CompileUnitOptions): (strings: TemplateStringsArray, ...values: unknown[]) => CompileUnit;
+export function cc(
+  first: TemplateStringsArray | CompileUnitOptions,
+  ...values: unknown[]
+): CompileUnit | ((strings: TemplateStringsArray, ...vals: unknown[]) => CompileUnit) {
+  const assemble = (strings: TemplateStringsArray, vals: unknown[]) => {
+    let out = '';
+    for (let i = 0; i < strings.length; i++) {
+      out += strings[i];
+      if (i < vals.length) out += String(vals[i]);
+    }
+    return out;
+  };
+  if (Array.isArray(first) && 'raw' in first) {
+    return new CompileUnit(assemble(first as TemplateStringsArray, values));
+  }
+  const opts = first as CompileUnitOptions;
+  return (strings: TemplateStringsArray, ...vals: unknown[]) => new CompileUnit(assemble(strings, vals), opts);
+}

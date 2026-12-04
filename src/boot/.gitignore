@@ -1,0 +1,7 @@
+out/
+*.dll
+*.lib
+*.exp
+*.bin
+*.bmp
+*.EFI

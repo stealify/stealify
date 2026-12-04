@@ -61,16 +61,18 @@ export {
   type DisplayMonitorInfo,
 } from './src/display/display-device.mts';
 export {
-  ArenaHydrateTransform,
   BootStream,
   CasStream,
-  VirtioTransform,
-  VmRunSink,
   type BootFact,
   type CasRef,
-  type HydratedArena,
   type HypervisorKind,
-} from './src/vm/boot-vm.mts';
+} from './src/boot/boot-stream.mts';
+export {
+  ArenaHydrateTransform,
+  VirtioTransform,
+  VmRunSink,
+  type HydratedArena,
+} from './src/vm/vm.mts';
 export {
   CdpArenaTransport,
   CdpBus,

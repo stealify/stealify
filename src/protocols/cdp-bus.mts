@@ -9,8 +9,8 @@
  * ZERO `node:*` imports.
  */
 
-import type { RingArena } from './arena.mts';
-import { SpinWaveTransform } from './spinwave-stream.mts';
+import type { RingArena } from '../arena/arena.mts';
+import { SpinWaveTransform } from '../streams/spinwave-stream.mts';
 
 export interface CdpError {
   readonly code: number;

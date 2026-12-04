@@ -15,7 +15,7 @@ import {
   RingArena,
   SlabArena,
   type ArenaChunk,
-} from './arena.mts';
+} from '../arena/arena.mts';
 import type { B8gModule } from './compile-unit.mts';
 
 export type HypervisorKind = 'whp' | 'kvm' | 'avf' | 'hvf' | 'wasi' | 'none';

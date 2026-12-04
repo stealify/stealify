@@ -18,7 +18,7 @@ import {
   StealifyLoaderHooks,
   VmRunSink,
   cc,
-} from './stealify.mts';
+} from '../stealify.mts';
 
 const u1 = cc`int a(){return 1;}`;
 const u2 = cc({ lang: 'c11', name: 'b' })`int b(){return 2;}`;

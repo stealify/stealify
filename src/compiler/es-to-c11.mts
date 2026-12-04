@@ -13,7 +13,7 @@
  */
 
 import { CompileUnit } from './compile-unit.mts';
-import { AstStream, AstTransform, Pipeline7Tuple, type AstNode } from './streams.mts';
+import { AstStream, AstTransform, Pipeline7Tuple, type AstNode } from '../streams/streams.mts';
 
 /**
  * Parses the minimal ES subset into a flat linear `AstStream`.

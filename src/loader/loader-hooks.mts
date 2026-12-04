@@ -8,7 +8,7 @@
  *   3. `stealify.mts`  — reusable ES module (`import`/`export`)
  */
 
-import { TreeStream, type TreeNode } from './streams.mts';
+import { TreeStream, type TreeNode } from '../streams/streams.mts';
 
 export type EntrypointKind = 'json' | 'ts' | 'mts';
 

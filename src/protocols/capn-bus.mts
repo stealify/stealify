@@ -15,9 +15,9 @@
  * ZERO `node:*` imports.
  */
 
-import { ArenaBuffer, type BackingBuffer } from './arena.mts';
+import { ArenaBuffer, type BackingBuffer } from '../arena/arena.mts';
 import type { CdpBus, CdpMessage } from './cdp-bus.mts';
-import { SpinWaveTransform } from './spinwave-stream.mts';
+import { SpinWaveTransform } from '../streams/spinwave-stream.mts';
 
 export const CAPN_WORD_BYTES = 8;
 

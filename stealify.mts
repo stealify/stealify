@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: BSD-3-Clause */
 /**
- * stealify/lib/core/stealify.mts — Canonical ES Module Entrypoint for `stealify/core`.
+ * stealify/stealify.mts — Canonical Root ES Module Entrypoint for `@stealify/stealify`.
  *
- * Exports the pure class hierarchy (`TreeStream`, `AstStream`, `AstTransform`,
- * `CompileUnit`, `FfiHandle`, `B8gModule`, `StealifyLoaderHooks`) and `cc\`...\``.
+ * Modlet layout under `./src/<modlet>/`, compiled outputs under `./out/`.
  * ZERO `node:*` imports.
  */
 
@@ -20,7 +19,7 @@ export {
   align64,
   type ArenaChunk,
   type BackingBuffer,
-} from './arena.mts';
+} from './src/arena/arena.mts';
 export {
   AstStream,
   AstTransform,
@@ -28,7 +27,13 @@ export {
   TreeStream,
   type AstNode,
   type TreeNode,
-} from './streams.mts';
+} from './src/streams/streams.mts';
+export {
+  SpinWaveDag,
+  SpinWaveStream,
+  SpinWaveTransform,
+  type SpinWaveBatch,
+} from './src/streams/spinwave-stream.mts';
 export {
   AsmUnit,
   B8gModule,
@@ -42,13 +47,19 @@ export {
   type GlobalFfi,
   type IsaTier,
   type UnitLang,
-} from './compile-unit.mts';
+} from './src/compiler/compile-unit.mts';
 export {
-  StealifyLoaderHooks,
-  type EntrypointKind,
-  type ResolvedEntrypoint,
-  type StealifyManifest,
-} from './loader-hooks.mts';
+  EsSubsetParser,
+  EsToC11Transform,
+  compileEsSubsetToUnit,
+} from './src/compiler/es-to-c11.mts';
+export {
+  DISPLAY_HEADER_BYTES,
+  DisplayDevice,
+  type DisplayDeviceOptions,
+  type DisplayInputState,
+  type DisplayMonitorInfo,
+} from './src/display/display-device.mts';
 export {
   ArenaHydrateTransform,
   BootStream,
@@ -59,7 +70,7 @@ export {
   type CasRef,
   type HydratedArena,
   type HypervisorKind,
-} from './boot-vm.mts';
+} from './src/vm/boot-vm.mts';
 export {
   CdpArenaTransport,
   CdpBus,
@@ -67,7 +78,7 @@ export {
   type CdpError,
   type CdpMessage,
   type CdpMethodHandler,
-} from './cdp-bus.mts';
+} from './src/protocols/cdp-bus.mts';
 export {
   CAPN_WORD_BYTES,
   CapnCapabilityBus,
@@ -75,22 +86,10 @@ export {
   alignWord8,
   type CapnEnvelope,
   type CapnHandler,
-} from './capn-bus.mts';
+} from './src/protocols/capn-bus.mts';
 export {
-  SpinWaveDag,
-  SpinWaveStream,
-  SpinWaveTransform,
-  type SpinWaveBatch,
-} from './spinwave-stream.mts';
-export {
-  EsSubsetParser,
-  EsToC11Transform,
-  compileEsSubsetToUnit,
-} from './es-to-c11.mts';
-export {
-  DISPLAY_HEADER_BYTES,
-  DisplayDevice,
-  type DisplayDeviceOptions,
-  type DisplayInputState,
-  type DisplayMonitorInfo,
-} from './display-device.mts';
+  StealifyLoaderHooks,
+  type EntrypointKind,
+  type ResolvedEntrypoint,
+  type StealifyManifest,
+} from './src/loader/loader-hooks.mts';

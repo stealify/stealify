@@ -10,7 +10,7 @@
  * ZERO `node:*` imports. ZERO `b8g-cc` CLI abstractions. Pure FFI boundary.
  */
 
-import { AstStream, type AstNode } from './streams.mts';
+import { AstStream, type AstNode } from '../streams/streams.mts';
 
 export type FfiArg = bigint | number | string | ArrayBuffer | ArrayBufferView;
 

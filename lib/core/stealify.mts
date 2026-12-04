@@ -87,3 +87,10 @@ export {
   EsToC11Transform,
   compileEsSubsetToUnit,
 } from './es-to-c11.mts';
+export {
+  DISPLAY_HEADER_BYTES,
+  DisplayDevice,
+  type DisplayDeviceOptions,
+  type DisplayInputState,
+  type DisplayMonitorInfo,
+} from './display-device.mts';
